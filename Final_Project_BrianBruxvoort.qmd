@@ -1,0 +1,630 @@
+---
+title: "PDAT 617: Final Project"
+author: "Brian Bruxvoort"
+format:
+    pdf: default
+engine: knitr
+---
+
+# PDAT 617 Project: Predicting Streamflow from Catchment Attributes Using Decision Trees and Random Forests
+
+## Introduction
+
+When most people think about predicting streamflow, they would probably imagine complex hydrological simulations or using high-frequency weather data. But what if we could make reasonably accurate predictions without needing that kind of constant input? What if just the “static” characteristics of a catchment—like its slope, precipitation levels, soil properties, and vegetation—could tell us a lot about how much water flows through it each day and be used to predict the amount of water flow?
+
+That’s exactly the question I explored in this project. I wanted to see how well I could predict the mean daily discharge (q_mean) and runoff ratio of a catchment using only the long-term environmental attributes provided in the Catchment Attributes and MEteorology for Large-sample Studies (CAMELS) dataset. Rather than relying on deep neural networks or black-box approaches, I chose two tree-based models, Decision Trees and Random Forests, because they’re not only powerful but also interpretable.
+
+This report walks through the entire process: starting with data cleaning, checking for multicollinearity, building our models, and finally reducing them down to the most important features. We’ll go through both the modeling of q_mean and runoff_ratio and compare how the models behave with fewer variables.
+
+## About the Data
+
+The dataset used in this project comes from the CAMELS (Catchment Attributes and Meteorology for Large-sample Studies) database. This collection includes environmental data from 671 catchments across the U.S., offering variables from six domains:
+
+*   Climate (e.g., precipitation, temperature, aridity)
+
+*   Geology (e.g., rock types, porosity)
+
+*   Hydrology (e.g., streamflow metrics)
+
+*   Soil (e.g., depth, porosity)
+
+*   Topography (e.g., slope, elevation)
+
+*   Vegetation (e.g., greenness, land cover)
+
+
+All the variables in the dataset are summarized over the same time period (1980–2008), and they reflect static attributes of each catchment rather than dynamic measurements over time. This setup allowed me to focus on understanding the structural predictors of streamflow, rather than temporal fluctuations.
+
+I retreived all the data using this link:
+https://gdex.ucar.edu/dataset/camels.html
+
+## Data Cleaning and Preparation
+
+### Merging All the Pieces
+
+The raw data was originally provided in six separate .txt files, each representing a different aspect of the catchments: climate, geology, hydrology, soil, topography, and vegetation. To make analysis easier, I merged them all on the common identifier gauge_id.
+
+# @title
+```{python}
+from google.colab import files
+
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.model_selection import train_test_split
+from sklearn.tree import DecisionTreeRegressor, plot_tree
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_squared_error, r2_score
+```
+
+# @title
+#uploaded = files.upload()
+```
+# @title
+#uploaded = files.upload()
+
+# @title
+#uploaded = files.upload()
+
+# @title
+#uploaded = files.upload()
+
+# @title
+#uploaded = files.upload()
+
+# @title
+#uploaded = files.upload()
+
+# @title
+#camels_clim = pd.read_csv('camels_clim.txt', sep=';')
+#camels_geol = pd.read_csv('camels_geol.txt', sep=';')
+#camels_hydro = pd.read_csv('camels_hydro.txt', sep=';')
+#camels_soil = pd.read_csv('camels_soil.txt', sep=';')
+#camels_topo = pd.read_csv('camels_topo.txt', sep=';')
+#camels_vege = pd.read_csv('camels_vege.txt', sep=';')
+
+# @title
+#print("camels_clim:")
+#print(camels_clim.head())
+
+# @title
+#print("camels_geol:")
+#print(camels_geol.head())
+
+# @title
+#print("camels_hydro:")
+#print(camels_hydro.head())
+
+# @title
+#print("\ncamels_soil:")
+#print(camels_soil.head())
+
+# @title
+#print("\ncamels_topo:")
+#print(camels_topo.head())
+
+# @title
+#print("camels_vege:")
+#print(camels_vege.head())
+
+# @title
+#camels = camels_clim.copy()
+
+#camels = camels.merge(camels_geol, on='gauge_id', how='inner', suffixes=('', '_geol'))
+#camels = camels.merge(camels_hydro, on='gauge_id', how='inner', suffixes=('', '_hydro'))
+#camels = camels.merge(camels_soil, on='gauge_id', how='inner', suffixes=('', '_soil'))
+#camels = camels.merge(camels_topo, on='gauge_id', how='inner', suffixes=('', '_topo'))
+#camels = camels.merge(camels_vege, on='gauge_id', how='inner', suffixes=('', '_vege'))
+
+#camels.head()
+
+### Saving the Combined File
+
+# @title
+#camels.to_csv('camels.csv', index=False)
+#files.download('camels.csv')
+
+Since uploading and merging six large text files repeatedly would be tedious and inefficient, I exported the merged dataset as a CSV file. Later, I could just upload this single file to continue working.
+
+# @title
+uploaded = files.upload()
+
+# @title
+camels = pd.read_csv('camels.csv')
+
+# @title
+print("camels shape:", camels.shape)
+camels.head()
+
+Above is what the first few rows to the newly created data file look like.
+
+# @title
+for col in camels.columns:
+    print(col)
+
+Above is a list of all of the variables in the data set.
+
+### Encoding and Dropping Columns
+
+Before doing any modeling, I dropped the gauge_id column because it’s just an identifier and has no predictive power. I also needed to convert categorical variables into numeric format using one-hot encoding:
+
+# @title
+camels.dtypes.value_counts()
+
+# @title
+camels_clean = camels.drop(columns=['gauge_id'])
+camels_encoded = pd.get_dummies(camels_clean, drop_first=True)
+
+# @title
+camels_encoded = camels_encoded.dropna()
+
+With that, I had a clean numeric dataset with no missing values that was ready for modeling!
+
+### Multicollinearity Check
+
+Multicollinearity can really mess with interpretation in tree-based models. If two features are very similar, the model might over-rely on one and ignore the other, or bounce between them in unpredictable ways. To avoid this, I calculated the absolute correlation between all variable pairs and dropped one variable from any pair with |correlation| > 0.9.
+
+# @title
+corr_matrix = camels_encoded.corr().abs()
+
+upper_tri = corr_matrix.where(np.triu(np.ones(corr_matrix.shape), k=1).astype(bool))
+
+to_drop = [column for column in upper_tri.columns if any(upper_tri[column] > 0.9)]
+
+print("Highly correlated columns to drop (|corr| > 0.9):")
+print(to_drop)
+
+camels_encoded_reduced = camels_encoded.drop(columns=to_drop)
+
+Here’s what the correlation matrix looked like before and after removing those highly correlated variables:
+
+# @title
+plt.figure(figsize=(14, 12))
+sns.heatmap(corr_matrix, cmap='coolwarm', center=0)
+plt.title('Correlation Matrix Before Dropping Variables')
+plt.show()
+
+corr_reduced = camels_encoded_reduced.corr()
+plt.figure(figsize=(14, 12))
+sns.heatmap(corr_reduced, cmap='coolwarm', center=0)
+plt.title('Correlation Matrix After Dropping Variables')
+plt.show()
+
+After this step, we were left with a cleaner dataset, more suitable for interpretability and model accuracy.
+
+## Predicting Q_Mean: Mean Daily Streamflow
+
+With the data cleaned and prepped, I turned to the core question: can we predict q_mean just from static environmental attributes?
+
+### Baseline Models
+
+I first split the dataset into training and testing sets, then trained a Decision Tree and a Random Forest on the full set of predictors.
+
+# @title
+target = 'q_mean'
+X = camels_encoded_reduced.drop(columns=[target])
+y = camels_encoded_reduced[target]
+
+# @title
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+#### Decision Tree Results
+
+# @title
+dt = DecisionTreeRegressor(max_depth=5, random_state=42)
+dt.fit(X_train, y_train)
+
+y_pred_dt = dt.predict(X_test)
+rmse_dt = np.sqrt(mean_squared_error(y_test, y_pred_dt))
+r2_dt = r2_score(y_test, y_pred_dt)
+
+print(f"\n Decision Tree Results:")
+print(f"RMSE: {rmse_dt:.4f}")
+print(f"R²: {r2_dt:.4f}")
+
+# @title
+plt.figure(figsize=(20, 10))
+plot_tree(dt, feature_names=X.columns, filled=True, fontsize=10, rounded=True)
+plt.title("Decision Tree (Target: q_mean)")
+plt.show()
+
+# @title
+feat_imp_dt = pd.Series(dt.feature_importances_, index=X.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(10, 6))
+sns.barplot(x=feat_imp_dt.values[:15], y=feat_imp_dt.index[:15])
+plt.title("Top Feature Importances (Decision Tree)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+#### Random Forest Results
+
+# @title
+rf = RandomForestRegressor(n_estimators=100, random_state=42)
+rf.fit(X_train, y_train)
+
+y_pred_rf = rf.predict(X_test)
+rmse_rf = np.sqrt(mean_squared_error(y_test, y_pred_rf))
+r2_rf = r2_score(y_test, y_pred_rf)
+
+print(f"\nRandom Forest Results:")
+print(f"RMSE: {rmse_rf:.4f}")
+print(f"R²: {r2_rf:.4f}")
+
+# @title
+feat_imp_rf = pd.Series(rf.feature_importances_, index=X.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(10, 6))
+sns.barplot(x=feat_imp_rf.values[:15], y=feat_imp_rf.index[:15])
+plt.title("Top 15 Feature Importances (Random Forest)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+These initial results were already pretty solid, especially from the random forest model. The improvement in R² from ~0.90 to ~0.96 showed the power of ensemble learning.
+
+### Feature Importance: What Actually Matters?
+
+To see what variables were driving the predictions, I examined feature importance from both models.
+
+# @title
+max_features_to_test = 10
+
+rmse_list = []
+r2_list = []
+feature_counts = []
+
+# @title
+for n in range(1, max_features_to_test + 1):
+    top_n_features = feat_imp_rf.index[:n]
+    X_top_n = X[top_n_features]
+    X_train_n, X_test_n, y_train_n, y_test_n = train_test_split(X_top_n, y, test_size=0.2, random_state=42)
+
+    rf_n = RandomForestRegressor(n_estimators=100, random_state=42)
+    rf_n.fit(X_train_n, y_train_n)
+
+    y_pred_n = rf_n.predict(X_test_n)
+    rmse_n = np.sqrt(mean_squared_error(y_test_n, y_pred_n))
+    r2_n = r2_score(y_test_n, y_pred_n)
+
+    rmse_list.append(rmse_n)
+    r2_list.append(r2_n)
+    feature_counts.append(n)
+
+# @title
+plt.figure(figsize=(12, 5))
+
+plt.subplot(1, 2, 1)
+plt.plot(feature_counts, rmse_list, marker='o')
+plt.xlabel("Number of Top Features")
+plt.ylabel("RMSE")
+plt.title("RMSE vs Number of Features")
+plt.grid(True)
+
+plt.subplot(1, 2, 2)
+plt.plot(feature_counts, r2_list, marker='o', color='green')
+plt.xlabel("Number of Top Features")
+plt.ylabel("R²")
+plt.title("R² vs Number of Features")
+plt.grid(True)
+
+plt.tight_layout()
+plt.show()
+
+Based on these plots, the best number of features to use in the new models was 3. I decided to go with 4 because the RMSE and R² are not that much worse, but we get to add one more variable.
+
+# @title
+top_features = feat_imp_rf.index[:4]
+
+# @title
+X_top = X[top_features]
+
+X_train_top, X_test_top, y_train, y_test = train_test_split(X_top, y, test_size=0.2, random_state=42)
+
+# @title
+dt_top = DecisionTreeRegressor(max_depth=5, random_state=42)
+dt_top.fit(X_train_top, y_train)
+y_pred_dt_top = dt_top.predict(X_test_top)
+rmse_dt_top = np.sqrt(mean_squared_error(y_test, y_pred_dt_top))
+r2_dt_top = r2_score(y_test, y_pred_dt_top)
+
+# @title
+rf_top = RandomForestRegressor(n_estimators=100, random_state=42)
+rf_top.fit(X_train_top, y_train)
+y_pred_rf_top = rf_top.predict(X_test_top)
+rmse_rf_top = np.sqrt(mean_squared_error(y_test, y_pred_rf_top))
+r2_rf_top = r2_score(y_test, y_pred_rf_top)
+
+# @title
+feat_imp_dt_top = pd.Series(dt_top.feature_importances_, index=X_top.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(8, 5))
+sns.barplot(x=feat_imp_dt_top.values, y=feat_imp_dt_top.index)
+plt.title("Feature Importances (Decision Tree - Top 4 Features)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+# @title
+feat_imp_rf_top = pd.Series(rf_top.feature_importances_, index=X_top.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(8, 5))
+sns.barplot(x=feat_imp_rf_top.values, y=feat_imp_rf_top.index)
+plt.title("Feature Importances (Random Forest - Top 4 Features)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+# @title
+print(f"\nDecision Tree (Top Features) RMSE: {rmse_dt_top:.4f}, R²: {r2_dt_top:.4f}")
+print(f"Random Forest (Top Features) RMSE: {rmse_rf_top:.4f}, R²: {r2_rf_top:.4f}")
+
+### Reduced Model Results
+
+For the Decision Tree and the Random Forest, the top variables were:
+
+* aridity
+* p_mean
+* runoff_ratio
+* gauge_lon
+
+This was a big insight. Just four variables seemed to carry a lot of the predictive weight in both models.
+
+Using only these 4 models, the performance of both models improved. The Decision Tree model went from having an RMSE of 0.4920 and an R² of 0.9059 to an RMSE of 0.3381 and an R² of 0.9555. These were both great improvements. The Random Forest model went from having an RMSE of 0.2972 and an R² of 0.9657 to an RMSE of 0.2162 and an R² of 0.9818. Another good improvement. Based on these values, the Random Forest model is slightly better.
+
+### Decision Tree Analysis
+
+# @title
+plt.figure(figsize=(16, 8))
+plot_tree(dt_top, feature_names=X_top.columns, filled=True, fontsize=10, rounded=True)
+plt.title("Decision Tree (Top 4 Features, Target: q_mean)")
+plt.show()
+
+The decision tree is nice because it can be utilized for real world analysis. On the decision tree above, we are trying to categorize the q_mean or the streamflow. We can make great estimates of the streamflow by using the top variables. When using a decision tree, each block is a logical statement, which is either true or false.
+
+Using the above decision tree, we are start with an aridity value less than or equal to 0.488. If it is true, meaning it is less than or equal to 0.488, we move to the left. If it is false, meaning it is greater than 0.488, we move to the right. Then from there, it has logical statements about runnoff ratio values. If they are true, we move to the left and to the right if they are false. Then, it keeps asking logical statements of our variables, aridity, runnoff ratio, p_mean, and gauge_lon. You keep moving down all the way to the bottom where it will provide a value of what the stream flow should be within a standard error. 
+
+This diagram isn't too readable just because there are a lot of levels, but we can still do an example with what we can see. Note, the diagram can be adjusted so that everything can be seen.
+
+Here is an example of reading this diagram. 
+
+Aridity <= 0.488 FALSE
+Runoff_ratio <= 0.352 FALSE
+Aridity <= 0.707 FALSE
+Runoff_ratio <= 0.708 FALSE
+Aridity <= 1.106 FALSE
+
+Q_mean = 1.844 +- 0.011
+
+This basically means that if Aridity is super high, more than likely you will have a steamflow of around 1.844.
+
+
+## Predicting Runoff Ratio: A Flip of Perspective
+
+After modeling q_mean, I turned to the related but distinct problem of predicting runoff_ratio from the rest of the dataset.
+
+# @title
+target = 'runoff_ratio'
+X = camels_encoded_reduced.drop(columns=[target])
+y = camels_encoded_reduced[target]
+
+# @title
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+#### Decision Tree Results
+
+# @title
+dt = DecisionTreeRegressor(max_depth=5, random_state=42)
+dt.fit(X_train, y_train)
+
+y_pred_dt = dt.predict(X_test)
+rmse_dt = np.sqrt(mean_squared_error(y_test, y_pred_dt))
+r2_dt = r2_score(y_test, y_pred_dt)
+
+print(f"\n Decision Tree Results:")
+print(f"RMSE: {rmse_dt:.4f}")
+print(f"R²: {r2_dt:.4f}")
+
+# @title
+plt.figure(figsize=(20, 10))
+plot_tree(dt, feature_names=X.columns, filled=True, fontsize=10, rounded=True)
+plt.title("Decision Tree (Target: runoff_ratio)")
+plt.show()
+
+# @title
+feat_imp_dt = pd.Series(dt.feature_importances_, index=X.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(10, 6))
+sns.barplot(x=feat_imp_dt.values[:15], y=feat_imp_dt.index[:15])
+plt.title("Top Feature Importances (Decision Tree)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+#### Random Forest Results
+
+# @title
+rf = RandomForestRegressor(n_estimators=100, random_state=42)
+rf.fit(X_train, y_train)
+
+y_pred_rf = rf.predict(X_test)
+rmse_rf = np.sqrt(mean_squared_error(y_test, y_pred_rf))
+r2_rf = r2_score(y_test, y_pred_rf)
+
+print(f"\nRandom Forest Results:")
+print(f"RMSE: {rmse_rf:.4f}")
+print(f"R²: {r2_rf:.4f}")
+
+# @title
+feat_imp_rf = pd.Series(rf.feature_importances_, index=X.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(10, 6))
+sns.barplot(x=feat_imp_rf.values[:15], y=feat_imp_rf.index[:15])
+plt.title("Top 15 Feature Importances (Random Forest)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+Once again, the Random Forest outperformed the Decision Tree in terms of both accuracy and generalization. The Decision Tree had an RMSE 0.0812 and an R² 0.8607, while the Random Forest had an RMSE of 0.0471 and an R² of 0.9532. Both of these models are already pretty good at predicting the runoff ratio, but I wanted to optimize these models too.
+
+### Feature Importance: What Actually Matters?
+
+To see what variables were driving the predictions, I examined feature importance from both models.
+
+# @title
+max_features_to_test = 10
+
+rmse_list = []
+r2_list = []
+feature_counts = []
+
+# @title
+for n in range(1, max_features_to_test + 1):
+    top_n_features = feat_imp_rf.index[:n]
+    X_top_n = X[top_n_features]
+    X_train_n, X_test_n, y_train_n, y_test_n = train_test_split(X_top_n, y, test_size=0.2, random_state=42)
+
+    rf_n = RandomForestRegressor(n_estimators=100, random_state=42)
+    rf_n.fit(X_train_n, y_train_n)
+
+    y_pred_n = rf_n.predict(X_test_n)
+    rmse_n = np.sqrt(mean_squared_error(y_test_n, y_pred_n))
+    r2_n = r2_score(y_test_n, y_pred_n)
+
+    rmse_list.append(rmse_n)
+    r2_list.append(r2_n)
+    feature_counts.append(n)
+
+# @title
+plt.figure(figsize=(12, 5))
+
+plt.subplot(1, 2, 1)
+plt.plot(feature_counts, rmse_list, marker='o')
+plt.xlabel("Number of Top Features")
+plt.ylabel("RMSE")
+plt.title("RMSE vs Number of Features")
+plt.grid(True)
+
+plt.subplot(1, 2, 2)
+plt.plot(feature_counts, r2_list, marker='o', color='green')
+plt.xlabel("Number of Top Features")
+plt.ylabel("R²")
+plt.title("R² vs Number of Features")
+plt.grid(True)
+
+plt.tight_layout()
+plt.show()
+
+Much like for predicting q_mean, these plots show the best number of features to use in the new models was 3. I again decided to go with 4 because the RMSE and R² are not that much worse, but we get to add one more variable which could be useful.
+
+# @title
+top_features = feat_imp_rf.index[:4]
+
+# @title
+X_top = X[top_features]
+
+X_train_top, X_test_top, y_train, y_test = train_test_split(X_top, y, test_size=0.2, random_state=42)
+
+# @title
+dt_top = DecisionTreeRegressor(max_depth=5, random_state=42)
+dt_top.fit(X_train_top, y_train)
+y_pred_dt_top = dt_top.predict(X_test_top)
+rmse_dt_top = np.sqrt(mean_squared_error(y_test, y_pred_dt_top))
+r2_dt_top = r2_score(y_test, y_pred_dt_top)
+
+# @title
+rf_top = RandomForestRegressor(n_estimators=100, random_state=42)
+rf_top.fit(X_train_top, y_train)
+y_pred_rf_top = rf_top.predict(X_test_top)
+rmse_rf_top = np.sqrt(mean_squared_error(y_test, y_pred_rf_top))
+r2_rf_top = r2_score(y_test, y_pred_rf_top)
+
+# @title
+feat_imp_dt_top = pd.Series(dt_top.feature_importances_, index=X_top.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(8, 5))
+sns.barplot(x=feat_imp_dt_top.values, y=feat_imp_dt_top.index)
+plt.title("Feature Importances (Decision Tree - Top 4 Features)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+# @title
+feat_imp_rf_top = pd.Series(rf_top.feature_importances_, index=X_top.columns).sort_values(ascending=False)
+
+plt.figure(figsize=(8, 5))
+sns.barplot(x=feat_imp_rf_top.values, y=feat_imp_rf_top.index)
+plt.title("Feature Importances (Random Forest - Top 4 Features)")
+plt.xlabel("Importance")
+plt.tight_layout()
+plt.show()
+
+# @title
+print(f"\nDecision Tree (Top Features) RMSE: {rmse_dt_top:.4f}, R²: {r2_dt_top:.4f}")
+print(f"Random Forest (Top Features) RMSE: {rmse_rf_top:.4f}, R²: {r2_rf_top:.4f}")
+
+### Reduced Model Results
+
+For the Decision Tree and the Random Forest, the top variables were:
+
+* q_mean
+* frac_snow
+* p_mean
+* slope_mean
+
+Interestingly, q_mean, the variable we were previously predicting, was now the strongest predictor for runoff_ratio. This reciprocal relationship makes intuitive sense as streamflow and runoff ratio are closely related by definition.
+
+Using only these 4 variables, the performance of both models improved, but only slightly compared to when we did this process with q_mean. The Decision Tree model went from having an RMSE of 0.0812 and an R² of 0.5607 to an RMSE of 0.0589 and an R² of 0.9265. These were both great improvements. The Random Forest model went from having an RMSE of 0.0471 and an R² of 0.9532 to an RMSE of 0.0402 and an R² of 0.9658. Another good improvement. Based on these values, the Random Forest model is slightly better.
+
+### Decision Tree Analysis
+
+# @title
+plt.figure(figsize=(16, 8))
+plot_tree(dt_top, feature_names=X_top.columns, filled=True, fontsize=10, rounded=True)
+plt.title("Decision Tree (Top 4 Features, Target: runoff_ratio)")
+plt.show()
+
+Since I already explained how to use a decision tree earlier, I am just going to show a real world example of this decision tree that is predicting the runoff ratio.
+
+Q_mean <= 1.592 FALSE
+Q_mean <= 4.744 FALSE
+Q_mean <= 7.533 FALSE
+P_mean <= 7.494 FALSE
+Q_mean <= 8.063 FALSE
+
+Runoff_ratio = 1.039 +- 0
+
+This shows that if we have a very high streamflow (q_mean) we will likely have a runoff ratio of around 1.039.
+
+## Discussion
+
+The results of this study support the original hypothesis: yes, we can predict long-term streamflow characteristics like q_mean and runoff_ratio using only static catchment attributes. And we can do it with a high degree of accuracy, particularly when using ensemble methods like Random Forest.
+
+## Key Takeaways
+
+The data cleaning and multicollinearity check were instrumental in setting up the models for success. Removing highly correlated variables helped reduce overfitting and made feature importance scores more trustworthy.
+
+The feature importance was important for both q_mean and runoff_ratio. For q_mean, the key players were aridity, runoff_ratio, p_mean, and gauge_lon. These features carried most of the predictive power. For runoff_ratio, they were q_mean, frac_snow, p_mean, and slope_mean. Again carrying most of the predictive power.
+
+As far as model performance, the Random Forests outperformed Decision Trees across the board, especially in generalization to test data. However, Decision Trees were still valuable for their visual interpretability.
+
+ADD MORE FINDINGS FOR DECISION TREES HERE
+
+Overall, feature reduction helped us use fewer variables that led to only a modest drop in performance. This made the models easier to explain and likely more robust in practical deployment scenarios.
+
+## Limitations and Future Work
+
+While this project achieved its goals, there are some limitations to keep in mind. First, the models are static meaning they don’t incorporate any dynamic or temporal information like seasonal changes or extreme weather events. Second, there may be important nonlinear interactions or thresholds not fully captured by shallow decision trees.
+
+There is some future work that could be done to expand on this research. First, we could Incorporate more sophisticated feature selection techniques (e.g., SHAP values). Second, there could be testing other ensemble methods like Gradient Boosting Machines or XGBoost. Third, someone can expanded the dataset to include temporal features for short-term streamflow prediction.
+
+## Conclusion
+
+This project shows that it’s entirely feasible to predict important hydrologic variables like q_mean and runoff_ratio using just the long-term physical and climatic characteristics of a catchment. Tree-based models like Decision Trees and Random Forests provide a compelling mix of accuracy and interpretability, making them great tools for environmental modeling.
+
+By narrowing down to just a few key predictors, we can build models that are not only effective but also understandable which is a crucial factor when working in applied settings like water resource management or environmental policy.
+
+And perhaps most importantly, this approach opens the door to streamflow prediction even in areas where high-frequency meteorological data might be scarce. Sometimes, the shape of the land, the makeup of the soil, and the amount of precipitation it gets are enough to paint a surprisingly clear picture.
