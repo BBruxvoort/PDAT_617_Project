@@ -1,38 +1,48 @@
-# PDAT 620 Capstone Project: Movie Success and Economic Conditions
+# PDAT 617: Streamflow Prediction Using Machine Learning
 
 ## Project Overview
-This capstone project for the Master of Data Science degree investigates the relationship between a movie's success and the economic state of its production country. Using IMDB data combined with country-specific economic indicators, the analysis explores whether macroeconomic conditions influence film performance.
+This project applies machine learning techniques in Python to predict streamflow using catchment attribute data. The analysis leverages decision trees and random forests to model and forecast water flow patterns based on watershed characteristics.
 
-## Research Question
-Is there a significant relationship between a movie's success (measured by ratings, revenue, or popularity) and the economic conditions of the country where it was produced?
+## Research Objective
+Develop predictive models for streamflow using catchment attributes such as topography, land cover, soil properties, and climate variables to accurately forecast water flow in different watersheds.
 
-## Data Sources
-- **IMDB Data**: Movie ratings, revenue, release information, and production details
-- **Economic Data**: Country-specific economic indicators (GDP, unemployment rates, economic growth, etc.)
+## Data
+- **Catchment Attribute Data**: Physical and environmental characteristics of watersheds
+- **Streamflow Measurements**: Historical flow data for model training and validation
 
 ## Methodology
-The project combines film industry data with macroeconomic indicators to perform statistical analysis and identify potential correlations between economic conditions and movie success metrics.
+
+### Machine Learning Approaches
+1. **Decision Trees**: Single tree models for interpretable streamflow predictions
+2. **Random Forests**: Ensemble method combining multiple decision trees for improved accuracy and robustness
+
+### Workflow
+- Data preprocessing and feature engineering
+- Model training and hyperparameter tuning
+- Cross-validation and performance evaluation
+- Feature importance analysis
+- Model comparison and selection
 
 ## Technologies Used
-- Data cleaning and preprocessing
-- Statistical analysis
-- Data visualization
-- Correlation and regression analysis
+- **Python**: Primary programming language
+- **scikit-learn**: Machine learning algorithms
+- **pandas**: Data manipulation and analysis
+- **NumPy**: Numerical computing
+- **Matplotlib/seaborn**: Data visualization
 
-## Key Deliverables
-- Comprehensive research paper documenting methodology, analysis, and findings
-- Statistical models examining the relationship between economic factors and movie success
-- Data visualizations illustrating key findings
+## Key Findings
+The project demonstrates the effectiveness of tree-based machine learning methods for hydrological prediction, with random forests generally providing superior performance due to their ensemble nature and ability to capture complex relationships in catchment data.
 
 ## Academic Context
 - **Program**: Master of Data Science
-- **Course**: PDAT 620 - Capstone Project
+- **Course**: PDAT 617 - Python for Data Science
 - **Author**: Brian Bruxvoort
 
 ## Repository Contents
-- Final capstone paper
-- Data analysis code
-- Supporting documentation
+- Jupyter notebook with complete analysis
+- Project report with methodology and results
+- Data preprocessing scripts
+- Model evaluation metrics
 
 ---
-*This project represents the culmination of graduate-level data science studies, demonstrating skills in data integration, statistical analysis, and research methodology.*
+*This project showcases Python programming skills and machine learning expertise applied to environmental data science.*
